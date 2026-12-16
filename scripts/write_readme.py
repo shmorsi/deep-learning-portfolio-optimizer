@@ -2,14 +2,17 @@
 
 Every number in the README is formatted here from the export, never typed, so
 the README cannot drift from the results. Sentences that depend on a result
-follow the pre-registered verdict. Run after ``python -m dpc.cli wealth-site``:
+follow the pre-registered verdict. The pension line on the first screen is
+formatted from reports/pension/summary.json the same way the Pension Lab block
+is. Run after ``python -m dpc.cli wealth-site``:
 
     python scripts/write_readme.py
 
-The Pension Lab and risk-study sections are not written here: their blocks,
-between the ``pension`` and ``risk`` markers, belong to ``python -m dpc.cli
-pension-site`` and ``risk-site``, which rewrite them in place. This script
-carries those blocks over from the current README unchanged.
+The Pension Lab, risk study, institutional toolkit, anomaly zoo and derivatives
+sections are not written here. Their blocks, between the markers, belong to the
+commands that render them. This script carries those blocks over from the
+current README unchanged, and keeps the spreadsheet section, which has no
+result numbers of its own.
 """
 
 from __future__ import annotations
@@ -48,11 +51,44 @@ def month_name(ym: str) -> str:
 def kept_block(readme: str, name: str) -> str:
     """The block between the ``name`` markers of the current README, markers included.
 
-    Empty markers when the README has none yet, for ``pension-site`` / ``risk-site`` to fill."""
+    Empty markers when the README has none yet, for the study commands to fill."""
     start, end = f"<!-- {name}:start -->", f"<!-- {name}:end -->"
     if start in readme and end in readme:
         return start + readme.split(start, 1)[1].split(end, 1)[0] + end
     return f"{start}\n{end}"
+
+
+def pension_hero() -> str:
+    """One first-screen line from reports/pension/summary.json. Empty when that file is absent."""
+    path = ROOT / "reports" / "pension" / "summary.json"
+    if not path.is_file():
+        return ""
+    summary = json.loads(path.read_text())
+    simulated, history = summary["simulated"], summary["history"]
+    learned, glide = "Learned policy", "Glide path"
+    policies, historical = simulated["policies"], history["policies"]
+
+    def cost(x: float) -> str:
+        return f"${100 * x:.1f}"
+
+    verdict = history["learned_minus"][glide]["verdict"]
+    return (
+        f"**Pension Lab** ([pre-registered](docs/pension_protocol.md)): in {simulated['scenarios']:,} simulated futures "
+        f"the learned policy cost {cost(policies[learned]['mean_cost'])} per $100 promised against "
+        f"{cost(policies[glide]['mean_cost'])} for the glide path; over {history['starts']} real 20-year periods it cost "
+        f"{cost(historical[learned]['mean_cost'])} against {cost(historical[glide]['mean_cost'])} ({verdict})."
+    )
+
+
+SPREADSHEET = """## Spreadsheet models: pension funding and an LBO with private credit
+
+Two workbooks with live formulas, inputs in blue, built in code and **recalculated by LibreOffice and checked cell by cell against a Python twin** (`python -m dpc.cli excel`; the check is in [`excel/verification.json`](excel/verification.json)):
+
+* [`excel/pension_funding_model.xlsx`](excel/pension_funding_model.xlsx): a 20-year funding projection (liability roll-forward, normal cost, benefits, a special payment that amortises any shortfall over ten years), a rate-shock table with duration and convexity, and a funded-ratio chart.
+* [`excel/lbo_private_credit.xlsx`](excel/lbo_private_credit.xlsx): a five-year LBO with a senior term loan (amortisation and cash sweep) and a private-credit tranche, leverage and interest cover by year, MOIC and IRR (also by Excel's own `IRR`), and an entry-by-exit-multiple sensitivity grid.
+
+Change a blue cell and every number follows; the Python twins are in [`src/dpc/excel/models.py`](src/dpc/excel/models.py).
+"""
 
 
 def main() -> None:
@@ -195,24 +231,113 @@ Here **{words[best].lower()}** grew the most. Trading every day only keeps the p
     readme = ROOT / "README.md"
     current = readme.read_text() if readme.is_file() else ""
     pension, risk = kept_block(current, "pension"), kept_block(current, "risk")
+    institutional = kept_block(current, "institutional")
+    anomalies = kept_block(current, "anomalies")
+    derivatives = kept_block(current, "derivatives")
 
-    text = f"""# Deep Portfolio Constructor
+    hero_rows = []
+    for n in ("market", "risk_parity", "momentum_tilt", "deep"):
+        p = perf[n]
+        if n == "market":
+            versus, verdict_n, name = "benchmark", "", labels[n]
+        else:
+            comp_n = comps[f"{n} - market"]
+            versus = f"{pct(comp_n['diff_log_growth'], sign=True)} ({num(comp_n['t_nw'])})"
+            verdict_n = comp_n["verdict"]
+            name = f"**{labels[n]}**" if n == "deep" else labels[n]
+        hero_rows.append(f"| {name} | {money(p['terminal_wealth'])} | {versus} | {verdict_n} |")
+    hero_table = "\n".join(hero_rows)
+    mom_vs = vs("momentum_tilt - market")
+    interval = f"{pct(c['ci_low'], sign=True)} to {pct(c['ci_high'], sign=True)}"
+    wealth_gap = (
+        f"$1 invested in January 1960 became **{money(d['terminal_wealth'])}** with the Deep Growth Network and "
+        f"**{money(m['terminal_wealth'])}** with the market: {pct(c['diff_log_growth'], sign=True)} a year "
+        f"(Newey-West t = {num(c['t_nw'])}, 95% interval {interval})."
+    )
+    if verdict == "no detectable difference":
+        headline = (
+            wealth_gap + " The pre-registered rule (a Newey-West t of at least 2, and a 95% block-bootstrap interval "
+            "that excludes zero) calls this **no detectable difference**. The gap is not statistically significant, "
+            "and that null is the result."
+        )
+        why = (
+            "For a portfolio manager, the pre-registered test is the allocation evidence. Inside long-only, fully invested "
+            f"rules and after {site['cost_bps']:g} bps per trade, the network's edge over the market is too small to tell from luck. "
+            f"A momentum tilt, inside the same bounds, is {mom_vs} against the market. For a pension sponsor or an ALM desk, "
+            "the cost of a promise is reported both in the simulator the policy was trained in and on the real histories it had not seen."
+        )
+    elif verdict == "better":
+        headline = wealth_gap + " The pre-registered rule calls this **better**."
+        why = (
+            "For a portfolio manager, the pre-registered test is the allocation evidence: the network beat the market by the rule "
+            f"fixed in advance. A momentum tilt, inside the same bounds, is {mom_vs} against the market. For a pension sponsor or an "
+            "ALM desk, the cost of a promise is reported both in the simulator the policy was trained in and on the real histories it had not seen."
+        )
+    else:
+        headline = wealth_gap + f" The pre-registered rule calls this **{verdict}**."
+        why = (
+            "For a portfolio manager, the pre-registered test is the allocation evidence. "
+            f"A momentum tilt, inside the same bounds, is {mom_vs} against the market. For a pension sponsor or an ALM desk, "
+            "the cost of a promise is reported both in the simulator the policy was trained in and on the real histories it had not seen."
+        )
+    pension_line = pension_hero()
 
-**A neural network that builds a long-only portfolio for long-term wealth.** A transformer allocates across Kenneth French's 30 US industry portfolios and decides how much to trade each month. It is trained in PyTorch on the growth of wealth itself, after trading costs, through a differentiable simulator of buying, holding and paying to trade, and tested out of sample from January 1960 to {oos['end'][:4]} against the market and five classical long-only strategies, under a protocol committed to git before the test.
+    text = f"""# Institutional Portfolio Research
 
-**Explore it:** [shmorsi.github.io/projects/deep-portfolio-constructor.html](https://shmorsi.github.io/projects/deep-portfolio-constructor.html). Slide the growth toy, pick a strategy and a start year, and scrub through the network's holdings since 1960.
+*Deep Portfolio Constructor. Systematic portfolio construction, pension asset-liability management, and the analytics a fund runs around a portfolio.*
 
-**One question, three studies: can AI help someone who invests for decades, and how would you know?**
+[![CI](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml/badge.svg)](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**Market question.** Can a network trained on after-cost wealth growth beat a long-only market portfolio, and what does it cost to keep a pension promise funded?
+
+**Headline result.** {headline}
+
+**Why it matters.** {why}
+
+**Key results** (pre-registered, out of sample January 1960 to {end_name}, net of {site['cost_bps']:g} bps per trade). Growth versus the market is the yearly difference in log growth, with its Newey-West t. The verdict uses the rule in the headline.
+
+| Strategy | $1 (Jan 1960) became | Growth vs market (Newey-West t) | Verdict |
+|---|---:|---:|---|
+{hero_table}
+
+![Growth of $1 since 1960](reports/figures/wealth/growth.png)
+
+{pension_line}
+
+**Skills shown.** Portfolio construction and asset allocation (long-only constraints, trading costs, walk-forward evaluation, factor exposures); pension-fund ALM (funded ratio, glide path, sponsor contributions, liability-driven investment); treasury and rates (Treasury curve, swaps, DV01, liquidity stress); quantitative research in finance (PyTorch, a differentiable portfolio simulator, Newey-West tests and a block bootstrap, with the test fixed before the result).
+
+**Quick start.** Committed results only: no data download, no training, no PyTorch.
+
+```bash
+pip install -r requirements-dashboard.txt
+pip install -e .
+python -m dpc.cli quickstart
+```
+
+`quickstart` prints the headline table and opens a dashboard of growth, holdings and rolling results. Reproducing every number from raw data is [below](#quick-start).
+
+**Tests and CI.** The [ci workflow](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml) runs `pytest` on Python 3.13 and checks that the website export matches the committed results. A second job recalculates the Excel workbooks with LibreOffice and compares them cell by cell with their Python twins.
+
+**Explore it:** [case study](https://shmorsi.github.io/projects/deep-portfolio-constructor.html) · [Pension Lab](https://shmorsi.github.io/projects/pension-lab.html) · [risk study](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio) · [institutional toolkit](https://shmorsi.github.io/projects/toolkit.html) · [Global Macro & Cross-Asset Research](https://github.com/shmorsi/world-shock-lab). Slide the growth of $1, pick a strategy and a start year, and scrub through the network's holdings since 1960.
+
+## What is in this repository
+
+**Research focus:** systematic portfolio construction, pension asset-liability management, factor risk, fixed income and institutional investment analytics. Historical evidence and simulated findings are distinguished throughout.
 
 | | Study | What it asks | Where |
 |---|---|---|---|
-| 1 | **Wealth study** | Can a network trained on the growth of wealth build a better long-only portfolio than holding the market? | this README, from the top |
-| 2 | **[Pension Lab](#pension-lab-what-it-costs-to-keep-a-pension-promise)** | What does it cost to keep a pension promise funded, and does a learned policy cost less than a glide path? | this repository, `src/dpc/pension/` |
-| 3 | **[World Shock Lab](https://github.com/shmorsi/world-shock-lab)** | What does a central-bank or oil surprise do to the markets a long-term investor holds? | its own repository; [the lab](https://shmorsi.github.io/shock-lab/) |
+| 1 | **[Systematic portfolio construction](#summary)** | Can a network trained on the growth of wealth build a better long-only portfolio than holding the market? | this README, from [Summary](#summary) |
+| 2 | **[Pension asset-liability management](#pension-lab-what-it-costs-to-keep-a-pension-promise)** | What does it cost to keep a pension promise funded, and does a learned policy cost less than a glide path? | `src/dpc/pension/` |
+| 3 | **[Institutional portfolio analytics](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets)** | How can factor risk, rates, derivatives, liquidity and private-market allocation tools inform institutional portfolio decisions? | [case study](https://shmorsi.github.io/projects/toolkit.html) |
 
-The three share one method: fix the test before running it, score on data the model never saw, and publish the answer when it is no.
+The portfolio and pension experiments use tests fixed in advance, held-out evaluation and the result as it came out, including when that result is no detectable difference. The institutional toolkit is a separately documented analytical implementation, not a pre-registered strategy. [Global Macro & Cross-Asset Research](https://github.com/shmorsi/world-shock-lab) is a separate companion repository, not a fourth study within this repository.
 
-A fourth test joins this project to the forecasting one: the **[risk study](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio)** asks whether a time-series foundation model's volatility forecasts beat the standard methods and lower a long-only portfolio's risk.
+**A neural network that builds a long-only portfolio for long-term wealth.** A transformer allocates across Kenneth French's 30 US industry portfolios and decides how much to trade each month. It is trained in PyTorch on the growth of wealth itself, after trading costs, through a differentiable simulator of buying, holding and paying to trade, and tested out of sample from January 1960 to {oos['end'][:4]} against the market and five classical long-only strategies, under a protocol committed to git before the test.
+
+Around the studies sits the machinery an institution runs every day, built as tested tools and applied to public data: an [institutional toolkit](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets) (factor risk model, Black-Litterman, a tracking-error budget, Brinson attribution in SQL, VaR backtests, LDI liquidity stress, currency hedging, private-markets pacing), [the anomaly zoo](#the-anomaly-zoo-what-survives-what-decays-what-combines), a [derivatives and rates library](#derivatives-and-rates), and [spreadsheet models](#spreadsheet-models-pension-funding-and-an-lbo-with-private-credit) checked cell by cell against Python.
+
+A related test joins this project to the forecasting one: the **[risk study](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio)** asks whether a time-series foundation model's volatility forecasts beat the standard methods and lower a long-only portfolio's risk.
 
 ```mermaid
 flowchart LR
@@ -271,6 +396,19 @@ Every table (decades, costs, seeds, factor alphas, all comparisons) is in [`repo
 
 {risk}
 
+## Institutional toolkit: risk models, attribution, LDI, currency, private assets
+
+{institutional}
+
+## The anomaly zoo: what survives, what decays, what combines
+
+{anomalies}
+
+## Derivatives and rates
+
+{derivatives}
+
+{SPREADSHEET}
 ## How it works
 
 **Data.** Kenneth French's 30 value-weighted US industry portfolios, monthly, July 1926 to {end_name} (CRSP vintage 202609). Each portfolio holds every listed firm in its industry at each date, including firms that later failed, so there is no survivorship bias. Industry market caps (number of firms times average size) give the market portfolio; rebuilt from the 30 industries it tracks French's own market return with a correlation of {site['data_check']['correlation']:.4f}. The T-bill rate and the Fama-French factors come from the same library.

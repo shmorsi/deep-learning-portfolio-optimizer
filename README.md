@@ -1,24 +1,58 @@
 # Institutional Portfolio Research
 
-*Deep Portfolio Constructor — independent quantitative investment research.*
+*Deep Portfolio Constructor. Systematic portfolio construction, pension asset-liability management, and the analytics a fund runs around a portfolio.*
+
+[![CI](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml/badge.svg)](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**Market question.** Can a network trained on after-cost wealth growth beat a long-only market portfolio, and what does it cost to keep a pension promise funded?
+
+**Headline result.** $1 invested in January 1960 became **$1,368** with the Deep Growth Network and **$929** with the market: +0.58% a year (Newey-West t = 1.40, 95% interval −0.07% to +1.50%). The pre-registered rule (a Newey-West t of at least 2, and a 95% block-bootstrap interval that excludes zero) calls this **no detectable difference**. The gap is not statistically significant, and that null is the result.
+
+**Why it matters.** For a portfolio manager, the pre-registered test is the allocation evidence. Inside long-only, fully invested rules and after 10 bps per trade, the network's edge over the market is too small to tell from luck. A momentum tilt, inside the same bounds, is +0.96% a year (t = 2.93, better) against the market. For a pension sponsor or an ALM desk, the cost of a promise is reported both in the simulator the policy was trained in and on the real histories it had not seen.
+
+**Key results** (pre-registered, out of sample January 1960 to September 2026, net of 10 bps per trade). Growth versus the market is the yearly difference in log growth, with its Newey-West t. The verdict uses the rule in the headline.
+
+| Strategy | $1 (Jan 1960) became | Growth vs market (Newey-West t) | Verdict |
+|---|---:|---:|---|
+| Market (hold the index) | $929 | benchmark |  |
+| Risk parity | $1,418 | +0.63% (0.94) | no detectable difference |
+| Momentum tilt | $1,764 | +0.96% (2.93) | better |
+| **Deep Growth Network** | $1,368 | +0.58% (1.40) | no detectable difference |
+
+![Growth of $1 since 1960](reports/figures/wealth/growth.png)
+
+**Pension Lab** ([pre-registered](docs/pension_protocol.md)): in 10,000 simulated futures the learned policy cost $5.0 per $100 promised against $9.9 for the glide path; over 34 real 20-year periods it cost $6.3 against $6.3 (no detectable difference).
+
+**Skills shown.** Portfolio construction and asset allocation (long-only constraints, trading costs, walk-forward evaluation, factor exposures); pension-fund ALM (funded ratio, glide path, sponsor contributions, liability-driven investment); treasury and rates (Treasury curve, swaps, DV01, liquidity stress); quantitative research in finance (PyTorch, a differentiable portfolio simulator, Newey-West tests and a block bootstrap, with the test fixed before the result).
+
+**Quick start.** Committed results only: no data download, no training, no PyTorch.
+
+```bash
+pip install -r requirements-dashboard.txt
+pip install -e .
+python -m dpc.cli quickstart
+```
+
+`quickstart` prints the headline table and opens a dashboard of growth, holdings and rolling results. Reproducing every number from raw data is [below](#quick-start).
+
+**Tests and CI.** The [ci workflow](https://github.com/shmorsi/deep-portfolio-constructor/actions/workflows/ci.yml) runs `pytest` on Python 3.13 and checks that the website export matches the committed results. A second job recalculates the Excel workbooks with LibreOffice and compares them cell by cell with their Python twins.
+
+**Explore it:** [case study](https://shmorsi.github.io/projects/deep-portfolio-constructor.html) · [Pension Lab](https://shmorsi.github.io/projects/pension-lab.html) · [risk study](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio) · [institutional toolkit](https://shmorsi.github.io/projects/toolkit.html) · [Global Macro & Cross-Asset Research](https://github.com/shmorsi/world-shock-lab). Slide the growth of $1, pick a strategy and a start year, and scrub through the network's holdings since 1960.
+
+## What is in this repository
 
 **Research focus:** systematic portfolio construction, pension asset-liability management, factor risk, fixed income and institutional investment analytics. Historical evidence and simulated findings are distinguished throughout.
 
-**Research studies:** [Systematic portfolio construction](#summary) · [Pension asset-liability management](#pension-lab-what-it-costs-to-keep-a-pension-promise) · [Risk forecasting](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio) · [Institutional analytics](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets) · [Global macro research](https://github.com/shmorsi/world-shock-lab).
-
-**A neural network that builds a long-only portfolio for long-term wealth.** A transformer allocates across Kenneth French's 30 US industry portfolios and decides how much to trade each month. It is trained in PyTorch on the growth of wealth itself, after trading costs, through a differentiable simulator of buying, holding and paying to trade, and tested out of sample from January 1960 to 2026 against the market and five classical long-only strategies, under a protocol committed to git before the test.
-
-**Explore it:** [shmorsi.github.io/projects/deep-portfolio-constructor.html](https://shmorsi.github.io/projects/deep-portfolio-constructor.html). Slide the growth toy, pick a strategy and a start year, and scrub through the network's holdings since 1960.
-
-**Three featured studies in this repository**
-
 | | Study | What it asks | Where |
 |---|---|---|---|
-| 1 | **Systematic Portfolio Construction** | Can a network trained on the growth of wealth build a better long-only portfolio than holding the market? | this README, from the top |
-| 2 | **[Pension Asset-Liability Management](#pension-lab-what-it-costs-to-keep-a-pension-promise)** | What does it cost to keep a pension promise funded, and does a learned policy cost less than a glide path? | this repository, `src/dpc/pension/` |
-| 3 | **[Institutional Portfolio Analytics](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets)** | How can factor risk, rates, derivatives, liquidity and private-market allocation tools inform institutional portfolio decisions? | this repository; [case study](https://shmorsi.github.io/projects/toolkit.html) |
+| 1 | **[Systematic portfolio construction](#summary)** | Can a network trained on the growth of wealth build a better long-only portfolio than holding the market? | this README, from [Summary](#summary) |
+| 2 | **[Pension asset-liability management](#pension-lab-what-it-costs-to-keep-a-pension-promise)** | What does it cost to keep a pension promise funded, and does a learned policy cost less than a glide path? | `src/dpc/pension/` |
+| 3 | **[Institutional portfolio analytics](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets)** | How can factor risk, rates, derivatives, liquidity and private-market allocation tools inform institutional portfolio decisions? | [case study](https://shmorsi.github.io/projects/toolkit.html) |
 
-The portfolio and pension experiments use tests fixed in advance, held-out evaluation and transparent negative findings. The institutional toolkit is a separately documented analytical implementation, not a pre-registered strategy. [Global Macro & Cross-Asset Research](https://github.com/shmorsi/world-shock-lab) is a separate companion repository, not a fourth study within this repository.
+The portfolio and pension experiments use tests fixed in advance, held-out evaluation and the result as it came out, including when that result is no detectable difference. The institutional toolkit is a separately documented analytical implementation, not a pre-registered strategy. [Global Macro & Cross-Asset Research](https://github.com/shmorsi/world-shock-lab) is a separate companion repository, not a fourth study within this repository.
+
+**A neural network that builds a long-only portfolio for long-term wealth.** A transformer allocates across Kenneth French's 30 US industry portfolios and decides how much to trade each month. It is trained in PyTorch on the growth of wealth itself, after trading costs, through a differentiable simulator of buying, holding and paying to trade, and tested out of sample from January 1960 to 2026 against the market and five classical long-only strategies, under a protocol committed to git before the test.
 
 Around the studies sits the machinery an institution runs every day, built as tested tools and applied to public data: an [institutional toolkit](#institutional-toolkit-risk-models-attribution-ldi-currency-private-assets) (factor risk model, Black-Litterman, a tracking-error budget, Brinson attribution in SQL, VaR backtests, LDI liquidity stress, currency hedging, private-markets pacing), [the anomaly zoo](#the-anomaly-zoo-what-survives-what-decays-what-combines), a [derivatives and rates library](#derivatives-and-rates), and [spreadsheet models](#spreadsheet-models-pension-funding-and-an-lbo-with-private-credit) checked cell by cell against Python.
 
