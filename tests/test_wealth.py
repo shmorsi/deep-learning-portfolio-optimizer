@@ -164,6 +164,28 @@ def _returns_frame(net: np.ndarray) -> pd.DataFrame:
     return pd.DataFrame({"net": net, "gross": net, "turnover": np.zeros(len(net))}, index=idx)
 
 
+def test_frozen_market_weights_come_from_the_saved_market_result():
+    from dpc.wealth.report import frozen_market_weights
+
+    idx = pd.date_range("1960-01-31", periods=3, freq="ME")
+    market = pd.DataFrame({"w:A": [0.2, 0.3, 0.4], "w:B": [0.8, 0.7, 0.6], "net": [0.0, 0.0, 0.0]}, index=idx)
+    deep = pd.DataFrame({"w:A": [0.5, 0.5, 0.5], "w:B": [0.5, 0.5, 0.5]}, index=idx)
+    got = frozen_market_weights({"market": market}, deep)
+    pd.testing.assert_frame_equal(got, market[["w:A", "w:B"]])
+    assert frozen_market_weights({}, deep) is None
+
+
+def test_decision_weights_stop_at_the_frozen_result_window():
+    from dpc.wealth.report import decision_weights
+
+    weights = np.arange(20, dtype=float).reshape(10, 2)
+    chosen = decision_weights(weights, start=3, n_months=4)
+    assert chosen.shape == (4, 2)
+    np.testing.assert_array_equal(chosen, weights[2:6])          # one extra published month is not part of a finished study
+    with pytest.raises(ValueError):
+        decision_weights(weights, start=3, n_months=9)
+
+
 def test_verdict_rule_follows_the_protocol():
     from dpc.wealth.evaluate import compare
 

@@ -30,6 +30,37 @@ log = get_logger(__name__)
 SCHEDULE_WORDS = {"daily": "every day", "monthly": "every month", "quarterly": "every quarter", "yearly": "every year"}
 
 
+def decision_weights(weights: np.ndarray, start: int, n_months: int) -> np.ndarray:
+    """Weights known at the decisions behind ``n_months`` of results that begin at panel index ``start``.
+
+    Result month k is the month after decision ``start - 1 + k``. A month published after
+    the results were frozen is left out, so a longer Kenneth French file does not change
+    the export of a finished study.
+    """
+    chosen = weights[start - 1:start - 1 + n_months]
+    if len(chosen) != n_months:
+        raise ValueError(f"need {n_months} decision weights from index {start - 1}, and the panel only has {len(weights)}")
+    return chosen
+
+
+def frozen_market_weights(results: dict[str, pd.DataFrame], weights: pd.DataFrame) -> pd.DataFrame | None:
+    """Market weights saved with the market result, on the same months as ``weights``.
+
+    The study was run against these weights. A later Kenneth French file can add a month
+    or revise history; the export of a finished study keeps the saved weights.
+    """
+    market = results.get("market")
+    if market is None:
+        return None
+    cols = list(weights.columns)
+    if any(c not in market.columns for c in cols):
+        return None
+    aligned = market.reindex(weights.index)[cols]
+    if aligned.isna().to_numpy().any():
+        return None
+    return aligned
+
+
 def _bp(row: np.ndarray) -> list[int]:
     """Weights in whole basis points that add up to exactly 10,000 (largest-remainder rounding)."""
     exact = 10000 * row / row.sum()
@@ -80,8 +111,10 @@ def figures(cfg: Config, results: dict[str, pd.DataFrame], panel) -> list[str]:
     if "deep" in results:
         deep = results["deep"]
         w = deep[[c for c in deep.columns if c.startswith("w:")]]
-        start = panel.index_of(cfg.wealth.oos_start)
-        m = pd.DataFrame(panel.market_weights()[start - 1:panel.n_months - 1], index=w.index, columns=w.columns)
+        m = frozen_market_weights(results, w)
+        if m is None:
+            start = panel.index_of(cfg.wealth.oos_start)
+            m = pd.DataFrame(decision_weights(panel.market_weights(), start, len(w)), index=w.index, columns=w.columns)
         tilt = np.log(w / m).groupby((w.index.year // 5) * 5).mean().T
         tilt.index = [c[2:] for c in tilt.index]
         fig, ax = plt.subplots(figsize=(10, 7))
@@ -163,8 +196,12 @@ def export_site(cfg: Config) -> dict:
     holdings = None
     if deep is not None:
         wcols = [c for c in deep.columns if c.startswith("w:")]
-        start = panel.index_of(cfg.wealth.oos_start)
-        mw = panel.market_weights()[start - 1:panel.n_months - 1]
+        frozen = frozen_market_weights(results, deep[wcols])
+        if frozen is not None:
+            mw = frozen.to_numpy()
+        else:
+            start = panel.index_of(cfg.wealth.oos_start)
+            mw = decision_weights(panel.market_weights(), start, len(deep))
         holdings = {"industries": [c[2:] for c in wcols], "dates": dates,
                     "deepBp": [_bp(r) for r in deep[wcols].to_numpy()], "marketBp": [_bp(r) for r in mw],
                     "kappa": [round(float(k), 4) for k in deep["kappa"]] if "kappa" in deep else None}
