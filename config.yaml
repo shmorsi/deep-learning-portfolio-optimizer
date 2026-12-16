@@ -1,0 +1,217 @@
+# =============================================================================
+# Deep Portfolio Constructor — single source of truth for every setting.
+#
+# Rule: no number that changes a result may live in the code. If you find
+# yourself typing a constant in src/, it belongs here instead.
+#
+# The loader in src/dpc/config.py is strict: unknown keys and missing keys are
+# errors, so a typo can never silently fall back to a default.
+# Units: returns are decimals (0.01 = 1%), windows are trading days unless the
+# key says months, costs are basis points.
+# =============================================================================
+
+project:
+  name: deep-portfolio-constructor
+  seed: 42                      # master seed for numpy / torch / random
+  deterministic_torch: true     # deterministic kernels: same seed -> same bits
+  torch_num_threads: 4          # fixed so float summation order is fixed
+  device: auto                  # PyTorch device for the shared Trainer: auto | cpu | cuda | mps
+
+paths:                          # relative to this file
+  data_raw: data/raw
+  data_processed: data/processed
+  models: data/models
+  reports: reports
+  figures: reports/figures
+  notebooks: notebooks
+  results: reports/results      # backtest outputs (weights, returns) for the dashboard
+  universe_file: data/universe.csv
+
+logging:
+  level: INFO
+
+# ---------------------------------------------------------------- Stage 1 ----
+data:
+  # The brief asks for 2005-today. We pull from 2003 so that the first
+  # out-of-sample month (Jan 2008) has ~4 years of history behind it:
+  # 1y estimation warm-up + ~3y deep-model training. 2003-2007 is used for
+  # estimation/training only; every reported result starts at oos_start.
+  start_date: "2003-01-01"
+  end_date: null                # null = latest available close
+  benchmark_ticker: SPY         # also defines the trading calendar
+  ff_base_url: "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
+  ff_five_factor_file: "F-F_Research_Data_5_Factors_2x3_daily_CSV.zip"
+  ff_momentum_file: "F-F_Momentum_Factor_daily_CSV.zip"
+  membership_file: null         # point-in-time index membership (e.g. CRSP). null => survivorship-bias warning
+  quality:
+    outlier_abs_daily_return: 0.40   # |r| above this is flagged for review
+    split_day_abs_return_max: 0.25   # adjusted return on a split day must be below this
+    max_missing_frac: 0.02           # max share of missing days after listing
+    max_stale_run_days: 5            # consecutive identical prices flagged as stale
+  universe:
+    min_history_days: 252       # a stock enters the investable set after 1y of clean returns
+    max_missing_in_window: 10   # and at most this many missing days in that window
+
+# ---------------------------------------------------------------- Stage 2 ----
+signals:
+  momentum_lookback_months: 12
+  momentum_skip_months: 1       # skip the most recent month (reversal effect)
+  reversal_lookback_months: 1
+  low_vol_lookback_days: 252
+  winsorize_z: 3.0              # clip cross-sectional z-scores at +-3
+  weights:                      # combination weights (equal = no tuning)
+    momentum: 1.0
+    reversal: 1.0
+    low_vol: 1.0
+  newey_west_lags: 6            # for t-statistics of monthly IC series
+
+# ---------------------------------------------------------------- Stage 3 ----
+exposures:
+  beta_window_days: 252         # rolling regression on Mkt-RF, SMB, HML, RMW, CMA, Mom
+  beta_min_obs: 126
+
+backtest:
+  oos_start: "2008-01-01"       # first rebalance used in any reported result
+  transaction_cost_bps: 10      # one-way cost per unit of traded notional
+  cov_window_days: 252          # estimation window for classical covariances
+  annualization_days: 252
+  min_weight_print: 0.0001      # weights below this are treated as zero in reports
+
+alpha:
+  # Grinold's "alpha = IC x volatility x score": converts a z-score into an
+  # expected return. The IC is an assumption, not fitted (no look-ahead).
+  assumed_ic: 0.05
+
+baselines:
+  long_only_max_weight: 0.10    # cap for long-only optimised baselines
+  hrp_linkage: single           # Lopez de Prado's original choice
+
+optimizer:                      # shared by classical long-short and end-to-end models
+  gross_leverage: 2.0           # sum |w| <= 2  (100% long / 100% short)
+  max_weight: 0.05              # |w_i| <= 5% of capital
+  sector_limit: 0.05            # |net sector exposure| <= 5%
+  factor_limit: 0.05            # |portfolio beta| to each neutralised factor <= 0.05
+  neutral_factors: [Mkt-RF, SMB, HML]   # market beta, size, value
+  turnover_limit: 1.0           # sum |w_new - w_old| <= 1.0 per rebalance (not applied to the first)
+  risk_aversion: 5.0            # gamma in  mu'w - gamma * w'Sigma w   (monthly units)
+  turnover_penalty_mult: 1.0    # penalty = mult * cost * sum |dw| inside the objective
+  solver_eps: 1.0e-6
+
+# ---------------------------------------------------------------- Stage 4 ----
+risk_model:
+  architecture: transformer     # temporal encoder: lstm | transformer
+  seq_len_days: 60              # look-back fed to the network (~3 months)
+  patch_len_days: 5             # PatchTST-style: 60 days -> 12 weekly tokens (25x cheaper attention)
+  horizon_days: 21              # forecast covariance of the next ~month
+  n_factors: 8                  # Sigma = B B' + diag(d), B is N x n_factors
+  d_model: 32
+  n_heads: 4
+  temporal_layers: 1
+  cross_sectional_layers: 2     # attention across stocks
+  dropout: 0.1
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  max_epochs: 40
+  batch_size: 16                # samples (dates) per gradient step
+  sample_stride_days: 5         # training origins every 5 days (overlapping targets)
+  val_fraction: 0.2             # last 20% of the training window, chronologically
+  early_stopping_patience: 6
+  refit_every_months: 12        # walk-forward: retrain once a year, expanding window
+  warm_start: true              # each refit starts from the previous year's weights
+  min_idio_var: 1.0e-6          # floor on daily idiosyncratic variance (numerical)
+  grad_clip: 1.0
+
+# ---------------------------------------------------------------- Stage 4b ---
+alpha_model:                    # AlphaFormer: deep "analyst views" (next-month cross-sectional returns)
+  seq_len_months: 12            # each stock's last 12 monthly returns are the token sequence
+  d_model: 32
+  n_heads: 4
+  temporal_layers: 1            # attention over months (within a stock)
+  cross_sectional_layers: 2     # attention across stocks (within a month)
+  dropout: 0.1
+  learning_rate: 0.001
+  weight_decay: 0.001
+  max_epochs: 60
+  batch_size: 8                 # months (cross-sections) per gradient step
+  val_months: 24                # last 24 labelled months of each training window
+  early_stopping_patience: 8
+  refit_every_months: 12        # same yearly walk-forward refits as the risk model
+  warm_start: true
+  ensemble_size: 3              # average of 3 seeds: cuts the variance of a noisy target
+  feature_clip: 5.0             # standardised inputs clipped at +-5 (inputs only)
+  target_clip: 3.0              # standardised training target clipped at +-3
+  grad_clip: 1.0
+
+# ---------------------------------------------------------------- Stage 5 ----
+e2e:
+  learning_rate: 0.003          # alpha network
+  pretrained_lr_mult: 0.05      # pre-trained networks (risk model, AlphaFormer) fine-tune at 5% of that
+  weight_decay: 0.0001
+  max_epochs: 20
+  batch_size: 12                # months per gradient step
+  val_months: 12                # last 12 months of each training window
+  early_stopping_patience: 4
+  loss_risk_aversion: 10.0      # loss = -(return - cost) + lambda * realised daily variance (per month)
+  alpha_hidden: 32
+  alpha_residual_scale: 1.0     # mu = IC*vol*( exp(a)*z_combined + scale*g(z, h) ); g and a start at 0
+  finetune_risk_model: true
+  grad_clip: 1.0
+
+# ---------------------------------------------------------------- Stage 6 ----
+evaluation:
+  crisis_years: [2008, 2020, 2022]
+  sensitivity_cost_bps: [0, 5, 10, 20, 40]
+  sensitivity_sector_limits: [0.025, 0.05, 0.10]
+  sensitivity_max_weights: [0.03, 0.05, 0.10]
+  sensitivity_d_model: [16, 32, 64]
+  seeds: [42, 43, 44]           # robustness of the deep results to initialisation
+  risk_model_window_days: 252   # evaluation-only Barra-style model for risk decomposition
+  hedge_beta_window_days: 252   # diagnostic: hedge each strategy's own trailing (point-in-time) market beta
+
+# ---------------------------------------------------------------- Stage 7 ----
+dashboard:
+  default_strategy: e2e         # the pre-specified end-to-end model opens first
+
+# ------------------------------------------------- Long-only wealth study ----
+# A neural network allocates a long-only, fully invested portfolio across 30 US
+# industries (Kenneth French, 1926 onward: no survivorship bias), trained on the
+# growth of wealth after costs. Out of sample from January 1960.
+wealth:
+  base_url: "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
+  industry_file: "30_Industry_Portfolios_CSV.zip"
+  factor_file: "F-F_Research_Data_Factors_CSV.zip"
+  oos_start: "1960-01"            # first month earned out of sample
+  cost_bps: 10.0                  # paid on every unit traded, one way
+  rebalance_month: 1              # classical strategies rebalance each January, then sit
+  min_variance_max_weight: 0.20   # min variance may hold at most 20% in one industry
+  max_tilt: 3.0                   # network and growth optimiser: each industry within 1/3x..3x its market weight
+  growth_shrink: 0.5              # classical growth optimiser: long-run means shrunk halfway to their average
+  feature_clip: 4.0               # standardised features clipped at +-4
+  model:
+    d_model: 32
+    n_heads: 4
+    n_layers: 2
+    dropout: 0.1
+    init_trade: 0.25              # starting trade fraction; the network learns its own
+  train:
+    learning_rate: 0.001
+    weight_decay: 0.0001
+    episode_months: 60            # training plays 5-year episodes through the simulator
+    batch_episodes: 32
+    max_steps: 400
+    eval_every: 10                # validation run every 10 steps
+    patience: 8                   # stop after 8 validation runs without improvement
+    val_years: 10                 # the last 10 years before each refit are validation
+    refit_every_years: 5
+    warm_start: true
+    grad_clip: 1.0
+    risk_aversion: 1.0            # 1 = log utility: maximise long-run growth (Kelly)
+    seeds: [42, 43, 44, 45, 46]   # the deployed policy averages these five
+    workers: 4
+  evaluation:
+    sensitivity_cost_bps: [0, 10, 25, 50]
+    rolling_years: 10
+    nw_lags: 12
+    bootstrap_block_months: 12
+    bootstrap_draws: 5000
+    ablation_seeds: [42, 43]
