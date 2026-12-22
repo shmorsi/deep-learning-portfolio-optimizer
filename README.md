@@ -50,6 +50,17 @@ python -m dpc.cli quickstart
 
 **Explore it:** [case study](https://shmorsi.github.io/projects/deep-portfolio-constructor.html) · [Pension Lab](https://shmorsi.github.io/projects/pension-lab.html) · [risk study](#risk-study-does-a-forecasting-models-volatility-forecast-help-the-portfolio) · [institutional toolkit](https://shmorsi.github.io/projects/toolkit.html) · [Global Macro Shock Lab](https://github.com/shmorsi/global-macro-shock-lab). Slide the growth of $1, pick a strategy and a start year, and scrub through the network's holdings since 1960.
 
+## For a quant or strats reader: decision, out-of-sample evidence, limitations
+
+| Question | What the pre-registered out-of-sample test shows | Decision it supports |
+|---|---|---|
+| Does the deep network beat the market after costs? | January 1960 to September 2026, net of 10 bps: $1 became $1,368 against $929 for the market, +0.58% a year, Newey-West t = 1.40, 95% interval -0.07% to +1.50%. | No detectable difference. Do not allocate to the network on the claim that it beats the market. |
+| Does a simpler tilt do better? | The momentum tilt, inside the same long-only bounds, is +0.96% a year against the market (t = 2.93, better). | The simpler rule is the one that cleared the pre-registered bar; complexity did not add detectable value. |
+| Does a volatility forecast from the time-series model lower portfolio risk? | Over 801 months, the fine-tuned CPU model's quantile loss was 1.033 times HAR's (worse), and the minimum-variance portfolio built on it ran +1.6% higher risk than HAR's (t = 7.53). | Keep HAR as the volatility input for this rule. A perfect forecast would only have lowered risk by 11.6%, so the room for any forecaster here is limited. |
+| What does a pension promise cost? | In 10,000 simulated futures the learned policy cost $5.0 per $100 promised against $9.9 for the glide path; over 34 real 20-year periods both cost $6.3. | The simulation advantage did not carry over to real histories, so it is not a basis for changing the funding policy. |
+
+**Limitations that bear on the decision.** The 30 industry portfolios were not cheaply investable in 1960; costs are a flat 10 bps with no taxes or market impact; the features were documented by research published after 1960; and the evidence is one US history with five seeds of one network.
+
 ## What is in this repository
 
 **Research focus:** systematic portfolio construction, pension asset-liability management, factor risk, fixed income and institutional investment analytics. Historical evidence and simulated findings are distinguished throughout.
