@@ -7,7 +7,7 @@
 - **Evidence:** Pre-registered walk-forward tests (1960–2026) over Kenneth French's 30 US industry portfolios net of transaction costs; Pension ALM & LDI funding lab; institutional analytics toolkit (factor risk, Black–Litterman, Brinson SQL attribution, VaR, currency hedging, private-markets pacing); and cell-by-cell Python-verified Excel models (pension funding + LBO with private credit).
 - **Key risks:** Turnover-induced cost drag in dynamic allocators, non-stationarity across macro regimes, and collateral liquidity strain during rapid rate sell-offs (modeled in the LDI liquidity stress module).
 - **What would change the view (invalidation):** Statistically significant out-of-sample net alpha (t > 2.5) across multi-asset international universes after realistic market-impact costs.
-- **Companion institutional decision:** See [Canadian Pension Fund Strategic Asset Allocation (C$100B IC Memo)](https://github.com/shmorsi/canadian-pension-saa-ic-memo) for a full 10-year Investment Committee allocation recommendation.
+- **Companion institutional decision:** See [Canadian Pension Fund Strategic Asset Allocation (C$100B IC Memo)](https://github.com/shmorsi/pensions-rates-and-credit-research/tree/main/canadian-pension-saa) for a full 10-year Investment Committee allocation recommendation.
 
 
 *Systematic portfolio construction with a pre-registered deep network, pension asset-liability management, and the analytics a fund runs around a portfolio.*
