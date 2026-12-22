@@ -1,5 +1,15 @@
 # Deep Learning Portfolio Optimizer and Pension ALM Lab
 
+## Investment Conviction Summary
+
+- **Investment question:** Can a deep neural network trained directly on after-cost wealth growth beat classical long-only benchmarks over 66 years, and how should an institutional defined-benefit pension fund structure LDI hedging, glide paths, and risk attribution?
+- **Stated view:** Deep learning trained end-to-end on after-cost wealth growth delivers economically higher terminal wealth ($1 → $1,368 vs. $929 for the market since 1960, +0.58%/yr), **but the difference is not statistically distinguishable from zero (Newey–West t = 1.40)**—confirming that pre-registered discipline matters more than model complexity, and that institutional value comes primarily from disciplined risk budgeting, LDI surplus hedging, and liquidity stress-testing rather than black-box alpha.
+- **Evidence:** Pre-registered walk-forward tests (1960–2026) over Kenneth French's 30 US industry portfolios net of transaction costs; Pension ALM & LDI funding lab; institutional analytics toolkit (factor risk, Black–Litterman, Brinson SQL attribution, VaR, currency hedging, private-markets pacing); and cell-by-cell Python-verified Excel models (pension funding + LBO with private credit).
+- **Key risks:** Turnover-induced cost drag in dynamic allocators, non-stationarity across macro regimes, and collateral liquidity strain during rapid rate sell-offs (modeled in the LDI liquidity stress module).
+- **What would change the view (invalidation):** Statistically significant out-of-sample net alpha (t > 2.5) across multi-asset international universes after realistic market-impact costs.
+- **Companion institutional decision:** See [Canadian Pension Fund Strategic Asset Allocation (C$100B IC Memo)](https://github.com/shmorsi/canadian-pension-saa-ic-memo) for a full 10-year Investment Committee allocation recommendation.
+
+
 *Systematic portfolio construction with a pre-registered deep network, pension asset-liability management, and the analytics a fund runs around a portfolio.*
 
 [![CI](https://github.com/shmorsi/deep-learning-portfolio-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/shmorsi/deep-learning-portfolio-optimizer/actions/workflows/ci.yml)
